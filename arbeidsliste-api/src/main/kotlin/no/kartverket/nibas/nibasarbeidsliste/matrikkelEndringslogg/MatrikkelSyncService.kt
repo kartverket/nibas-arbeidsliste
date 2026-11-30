@@ -79,6 +79,7 @@ class MatrikkelSyncService(
 
             var changeSetCount = 0
             var totalProcessed = 0
+            val changedLineIds = HashSet<Long>()
 
             changeLog.findAdminBorderChanges(MatrikkelEndringId(startEndringsnummer))
                 .forEach { changeSet: ChangeSet ->
@@ -89,6 +90,7 @@ class MatrikkelSyncService(
 
                     val processed = changeSetProcessor.processChangeSet(changeSet, matrikkelContext, kommuneMap)
                     totalProcessed += processed
+                    changeSet.changedBoundaryLines.mapNotNullTo(changedLineIds) { it.bubble.id?.value }
                 }
 
             log.info("Converting raw data to NIBAS format...")
@@ -97,6 +99,12 @@ class MatrikkelSyncService(
 
             log.info("Running polygon validation test after sync...")
             polygonValidationTest.testAllKommuner()
+            try {
+                polygonValidationTest.checkOverlappingLines(changedLineIds)
+                polygonValidationTest.checkNonAdministrativeLines()
+            } catch (e: Exception) {
+                log.error("Post-sync data checks failed to run, sync continues. Error: {}", e.message, e)
+            }
             log.info("Polygon validation test completed")
 
             log.info("All changes processed successfully. Updating bookmark to endringsnummer: {}", latestRemoteEndringsnummer)

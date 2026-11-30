@@ -74,6 +74,57 @@ class PolygonValidationTest(
     }
 
     /**
+     * Logs an error if the raw table contains lines that are not administrative. The sync
+     * should remove such lines, so any hit means an update was lost.
+     */
+    fun checkNonAdministrativeLines() {
+        val count = jdbcTemplate.queryForObject(
+            """
+            SELECT count(*) FROM nibas_arbeidsliste_schema.raw_matrikkel_grenselinje
+            WHERE administrativgrensekodeid IS NULL OR administrativgrensekodeid <= 0
+            """.trimIndent(),
+            Int::class.java
+        ) ?: 0
+
+        if (count == 0) {
+            logger.info("Administrative check: no non-administrative lines in raw table")
+        } else {
+            logger.error("Administrative check failed: {} non-administrative lines in raw_matrikkel_grenselinje", count)
+        }
+    }
+
+    /**
+     * Logs an error if any of the given lines shares a stretch with another line, which indicates
+     * a stale row next to its replacement. Only the given lines are checked, since geom has no
+     * spatial index and a full self-join is too slow.
+     */
+    fun checkOverlappingLines(lineIds: Collection<Long>) {
+        if (lineIds.isEmpty()) return
+
+        val overlaps = lineIds.chunked(1000).flatMap { chunk ->
+            jdbcTemplate.queryForList(
+                """
+                WITH b AS MATERIALIZED (
+                    SELECT id, geom FROM nibas_arbeidsliste_schema.matrikkel_grenselinje
+                    WHERE id IN (${chunk.joinToString(",") { "?" }}) AND geom IS NOT NULL
+                )
+                SELECT b.id AS changed_id, a.id AS other_id
+                FROM b JOIN nibas_arbeidsliste_schema.matrikkel_grenselinje a
+                  ON a.id <> b.id AND a.geom && b.geom AND ST_Relate(a.geom, b.geom, '1********')
+                """.trimIndent(),
+                *chunk.toTypedArray()
+            ).map { "${it["changed_id"]}/${it["other_id"]}" }
+        }
+
+        if (overlaps.isEmpty()) {
+            logger.info("Overlap check: no overlapping lines among {} changed lines", lineIds.size)
+        } else {
+            logger.error("Overlap check failed: {} overlapping line pairs (changed/other): {}",
+                overlaps.size, overlaps.joinToString(", "))
+        }
+    }
+
+    /**
      * Logs a summary of the geometry types for all perfect boundaries.
      */
     private fun logGeometryTypeSummary(results: List<Pair<KommuneInfo, ValidationResult>>) {
