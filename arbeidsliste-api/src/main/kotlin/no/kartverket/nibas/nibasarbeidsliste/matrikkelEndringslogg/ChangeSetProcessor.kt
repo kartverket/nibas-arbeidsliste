@@ -50,7 +50,7 @@ class ChangeSetProcessor(
             changeSet.deletedBoundaryLineIds.size, changeSet.deletedBoundaryPointIds.size)
 
         changeSet.deletedBoundaryLineIds.forEach { id ->
-            log.info("Processing SLETTING for Teiggrense id={}", id.value)
+            log.info("Removing local Teiggrense id={}", id.value)
             deleteTeiggrense(id.value)
         }
         changeSet.deletedBoundaryPointIds.forEach { id ->
@@ -170,6 +170,13 @@ class ChangeSetProcessor(
     ) {
         val grense = wrapper.bubble
 
+        if (grense.sluttdato?.timestamp != null || grense.administrativGrenseKodeId.value <= 0L) {
+            log.info("Deleting Teiggrense id={} (sluttdato={}, administrativGrenseKodeId={})",
+                grense.id?.value, grense.sluttdato?.timestamp, grense.administrativGrenseKodeId.value)
+            deleteTeiggrense(grense.id?.value!!)
+            return
+        }
+
         val kurvepositions = when (val kurve = grense.kurve) {
             is Polyline -> {
                 val positions = kurve.kurvepunkter?.item ?: emptyList()
@@ -187,12 +194,6 @@ class ChangeSetProcessor(
             }
 
             else -> null
-        }
-
-        if (grense.sluttdato?.timestamp != null) {
-            log.info("Deleting Teiggrense id={} (sluttdato={})", grense.id?.value, grense.sluttdato?.timestamp)
-            deleteTeiggrense(grense.id?.value!!)
-            return
         }
 
         val grenseKommune = lookupKommuneForLine(grense.id?.value!!, matrikkelContext, kommuneMap)
