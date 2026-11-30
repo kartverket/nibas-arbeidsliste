@@ -47,6 +47,7 @@ sealed class InterimChangeSet<T> {
  * @param changedBoundaryLines A set of administrative boundary lines that were created or updated.
  * @param changedBoundaryPoints A map of administrative boundary points that were created or updated keyed by their ID for efficient access.
  * @param affairs The set of business transactions (affairs) that provide context for the geometric changes.
+ * @param deletedBoundaryLineIds Lines to remove locally, including lines that are no longer administrative.
  */
 data class ChangeSet(
     val instant: Instant,
@@ -178,6 +179,14 @@ class MatrikkelChangeLog(
                 HashSet<MatrikkelBubbleId>() to emptyList<MatrikkelBubbleObject>()
             }
             deletedIds.removeIf { it is ForretningId }
+
+            // Leaving the administrative subset must remove the old local row, not just discard the update.
+            for (line in fetchedObjs.filterIsInstance<Teiggrense>().filter { it.administrativGrenseKodeId.value <= 0L }) {
+                val instant = line.oppdateringsdato.timestamp.toGregorianCalendar().toInstant()
+                pendingDeletions.computeIfAbsent(instant) {
+                    HashSet<TeiggrenseId>() to HashSet()
+                }.first.add(line.id as TeiggrenseId)
+            }
 
             val (affairs, geomObjs) = fetchedObjs
                 .partition { it is Forretning }

@@ -56,7 +56,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build with Gradle
-        run: ./gradlew :arbeidsliste-api:build -x test --info
+        run: ./gradlew :arbeidsliste-api:build --info
         env:
           JAVA_TOOL_OPTIONS: "-Duser.timezone=Europe/Oslo"
 

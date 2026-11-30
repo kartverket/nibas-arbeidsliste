@@ -45,17 +45,11 @@ class ChangeSetProcessor(
     ): Int {
         var processedCount = 0
 
-        log.info("Processing ChangeSet with {} boundary lines, {} boundary points, {} deleted lines, {} deleted points",
-            changeSet.changedBoundaryLines.size, changeSet.changedBoundaryPoints.size,
-            changeSet.deletedBoundaryLineIds.size, changeSet.deletedBoundaryPointIds.size)
-
         changeSet.deletedBoundaryLineIds.forEach { id ->
-            log.info("Processing SLETTING for Teiggrense id={}", id.value)
-            deleteTeiggrense(id.value)
+            deleteTeiggrense(id.value, "deleted or no longer administrative")
         }
         changeSet.deletedBoundaryPointIds.forEach { id ->
-            log.info("Processing SLETTING for Teiggrensepunkt id={}", id.value)
-            deleteTeiggrensepunkt(id.value)
+            deleteTeiggrensepunkt(id.value, "deleted")
         }
 
         changeSet.changedBoundaryPoints.forEach { (_, wrapper) ->
@@ -67,7 +61,6 @@ class ChangeSetProcessor(
             processedCount++
         }
 
-        log.info("Processed {} boundary lines from ChangeSet", processedCount)
         return processedCount
     }
 
@@ -79,8 +72,7 @@ class ChangeSetProcessor(
         val punkt = wrapper.bubble
 
         if (punkt.sluttdato?.timestamp != null) {
-            log.info("Deleting Teiggrensepunkt id={} (sluttdato={})", punkt.id?.value, punkt.sluttdato?.timestamp)
-            deleteTeiggrensepunkt(punkt.id?.value!!)
+            deleteTeiggrensepunkt(punkt.id?.value!!, "sluttdato=${punkt.sluttdato?.timestamp}")
             return
         }
 
@@ -93,26 +85,18 @@ class ChangeSetProcessor(
                    oppdateringsdato, oppdatertav, versjonid, uuid FROM nibas_arbeidsliste_schema.raw_matrikkel_grensepunkt WHERE id = ?""",
                 punkt.id?.value
             )
-            log.info("=== TEIGGRENSEPUNKT UPDATE COMPARISON id={} ===", punkt.id?.value)
-            logFieldComparison("positionx", existing["positionx"], punkt.posisjon?.x)
-            logFieldComparison("positiony", existing["positiony"], punkt.posisjon?.y)
-            logFieldComparison("koordinatsystemkodeid", existing["koordinatsystemkodeid"], punkt.koordinatsystemKodeId?.value)
-            logFieldComparison("grensemerkenedsattiid", existing["grensemerkenedsattiid"], punkt.grensemerkeNedsattIId?.value)
-            logFieldComparison("grensepunkttypeid", existing["grensepunkttypeid"], punkt.grensepunkttypeId?.value)
-            logFieldComparison("malemetodeid", existing["malemetodeid"], punkt.kvalitet?.malemetodeId?.value)
-            logFieldComparison("noyaktighet", existing["noyaktighet"], punkt.kvalitet?.noyaktighet)
-            logFieldComparison("datafangstdato", existing["datafangstdato"],
-                punkt.datafangstdato?.date?.toGregorianCalendar()?.time?.let { Date(it.time) })
-            logFieldComparison("kommunenrstrengcache", existing["kommunenrstrengcache"], punktKommune)
-            logFieldComparison("oppdateringsdato", existing["oppdateringsdato"],
-                punkt.oppdateringsdato?.timestamp?.toGregorianCalendar()?.time?.let { Timestamp(it.time) })
-            logFieldComparison("oppdatertav", existing["oppdatertav"], punkt.oppdatertAv)
-            logFieldComparison("versjonid", existing["versjonid"], punkt.versjonId)
-            logFieldComparison("uuid", existing["uuid"], punkt.uuid?.uuid)
-            log.info("=== END COMPARISON ===")
+            logChanges("Teiggrensepunkt", punkt.id?.value, existing, listOf(
+                "positionx" to punkt.posisjon?.x,
+                "positiony" to punkt.posisjon?.y,
+                "koordinatsystemkodeid" to punkt.koordinatsystemKodeId?.value,
+                "grensemerkenedsattiid" to punkt.grensemerkeNedsattIId?.value,
+                "grensepunkttypeid" to punkt.grensepunkttypeId?.value,
+                "malemetodeid" to punkt.kvalitet?.malemetodeId?.value,
+                "noyaktighet" to punkt.kvalitet?.noyaktighet,
+                "kommunenrstrengcache" to punktKommune,
+            ))
         } catch (_: Exception) {
-            log.info("NEW INSERT - Teiggrensepunkt id={}: coords=({},{}), uuid={}",
-                punkt.id?.value, punkt.posisjon?.x, punkt.posisjon?.y, punkt.uuid?.uuid)
+            log.info("New Teiggrensepunkt id={}", punkt.id?.value)
         }
 
         jdbcTemplate.update(
@@ -170,6 +154,12 @@ class ChangeSetProcessor(
     ) {
         val grense = wrapper.bubble
 
+        if (grense.sluttdato?.timestamp != null || grense.administrativGrenseKodeId.value <= 0L) {
+            deleteTeiggrense(grense.id?.value!!,
+                "sluttdato=${grense.sluttdato?.timestamp}, administrativGrenseKodeId=${grense.administrativGrenseKodeId.value}")
+            return
+        }
+
         val kurvepositions = when (val kurve = grense.kurve) {
             is Polyline -> {
                 val positions = kurve.kurvepunkter?.item ?: emptyList()
@@ -189,12 +179,6 @@ class ChangeSetProcessor(
             else -> null
         }
 
-        if (grense.sluttdato?.timestamp != null) {
-            log.info("Deleting Teiggrense id={} (sluttdato={})", grense.id?.value, grense.sluttdato?.timestamp)
-            deleteTeiggrense(grense.id?.value!!)
-            return
-        }
-
         val grenseKommune = lookupKommuneForLine(grense.id?.value!!, matrikkelContext, kommuneMap)
 
         try {
@@ -205,35 +189,22 @@ class ChangeSetProcessor(
                    kurvepositions, oppdateringsdato, oppdatertav, versjonid FROM nibas_arbeidsliste_schema.raw_matrikkel_grenselinje WHERE id = ?""",
                 grense.id?.value
             )
-            log.info("=== TEIGGRENSE UPDATE COMPARISON id={} ===", grense.id?.value)
-            logFieldComparison("hjelpelinjetypeid", existing["hjelpelinjetypeid"], grense.hjelpelinjetypeId?.value)
-            logFieldComparison("omtvistet", existing["omtvistet"], grense.isOmtvistet)
-            logFieldComparison("folgerterrengdetaljid", existing["folgerterrengdetaljid"], grense.folgerTerrengdetaljId?.value)
-            logFieldComparison("administrativgrensekodeid", existing["administrativgrensekodeid"], grense.administrativGrenseKodeId?.value)
-            logFieldComparison("malemetodeid", existing["malemetodeid"], grense.kvalitet?.malemetodeId?.value)
-            logFieldComparison("noyaktighet", existing["noyaktighet"], grense.kvalitet?.noyaktighet)
-            logFieldComparison("datafangstdato", existing["datafangstdato"],
-                grense.datafangstdato?.date?.toGregorianCalendar()?.time?.let { Date(it.time) })
-            logFieldComparison("lagretnoyaktighetsklasse", existing["lagretnoyaktighetsklasse"], grense.lagretNoyaktighetsklasseId?.value)
-            logFieldComparison("kommunenrstrengcache", existing["kommunenrstrengcache"], grenseKommune)
-            logFieldComparison("kurvesegmenttype", existing["kurvesegmenttype"], when (grense.kurve) {
-                is Polyline -> "polyline"
-                is Arc -> "arc"
-                else -> "unknown"
-            })
-            logFieldComparison("kurvekoordinatsystemkode", existing["kurvekoordinatsystemkode"], grense.kurve?.koordinatsystemKodeId?.value)
-            logFieldComparison("kurvestartpunktid", existing["kurvestartpunktid"], grense.kurve?.startpunktId?.value)
-            logFieldComparison("kurveendpunktid", existing["kurveendpunktid"], grense.kurve?.endpunktId?.value)
-            logFieldComparison("kurvebuepunktx", existing["kurvebuepunktx"], if (grense.kurve is Arc) (grense.kurve as Arc).buepunkt?.x else null)
-            logFieldComparison("kurvebuepunkty", existing["kurvebuepunkty"], if (grense.kurve is Arc) (grense.kurve as Arc).buepunkt?.y else null)
-            logFieldComparison("kurvepositions", existing["kurvepositions"], kurvepositions)
-            logFieldComparison("oppdateringsdato", existing["oppdateringsdato"],
-                grense.oppdateringsdato?.timestamp?.toGregorianCalendar()?.time?.let { Timestamp(it.time) })
-            logFieldComparison("oppdatertav", existing["oppdatertav"], grense.oppdatertAv)
-            logFieldComparison("versjonid", existing["versjonid"], grense.versjonId)
-            log.info("=== END COMPARISON ===")
+            val changes = changedFields(existing, listOf(
+                "hjelpelinjetypeid" to grense.hjelpelinjetypeId?.value,
+                "omtvistet" to grense.isOmtvistet,
+                "folgerterrengdetaljid" to grense.folgerTerrengdetaljId?.value,
+                "administrativgrensekodeid" to grense.administrativGrenseKodeId?.value,
+                "malemetodeid" to grense.kvalitet?.malemetodeId?.value,
+                "noyaktighet" to grense.kvalitet?.noyaktighet,
+                "kommunenrstrengcache" to grenseKommune,
+                "kurvestartpunktid" to grense.kurve?.startpunktId?.value,
+                "kurveendpunktid" to grense.kurve?.endpunktId?.value,
+            ))
+            // Coordinates can be very long, so only say that the geometry changed.
+            if (normalizeValue(existing["kurvepositions"]) != kurvepositions) changes += "geometry changed"
+            logChanges("Teiggrense", grense.id?.value, changes)
         } catch (_: Exception) {
-            log.info("NEW INSERT - Teiggrense id={}: kurvepositions={}", grense.id?.value, kurvepositions)
+            log.info("New Teiggrense id={}", grense.id?.value)
         }
 
         jdbcTemplate.update(
@@ -303,31 +274,36 @@ class ChangeSetProcessor(
     }
 
 
-    private fun deleteTeiggrensepunkt(id: Long) {
+    private fun deleteTeiggrensepunkt(id: Long, reason: String) {
         val rowsDeleted = jdbcTemplate.update(
             "DELETE FROM nibas_arbeidsliste_schema.raw_matrikkel_grensepunkt WHERE id = ?",
             id
         )
-        log.info("Deleted {} rows from raw_matrikkel_grensepunkt for id={}", rowsDeleted, id)
+        log.info("Deleted Teiggrensepunkt id={} ({}), rows={}", id, reason, rowsDeleted)
     }
 
 
-    private fun deleteTeiggrense(id: Long) {
+    private fun deleteTeiggrense(id: Long, reason: String) {
         val rowsDeleted = jdbcTemplate.update(
             "DELETE FROM nibas_arbeidsliste_schema.raw_matrikkel_grenselinje WHERE id = ?",
             id
         )
-        log.info("Deleted {} rows from raw_matrikkel_grenselinje for id={}", rowsDeleted, id)
+        log.info("Deleted Teiggrense id={} ({}), rows={}", id, reason, rowsDeleted)
     }
 
-    private fun logFieldComparison(fieldName: String, oldValue: Any?, newValue: Any?) {
-        val normalizedOld = normalizeValue(oldValue)
-        val normalizedNew = normalizeValue(newValue)
+    private fun changedFields(existing: Map<String, Any?>, newValues: List<Pair<String, Any?>>): MutableList<String> =
+        newValues.mapNotNullTo(mutableListOf()) { (field, newValue) ->
+            val old = normalizeValue(existing[field])
+            val new = normalizeValue(newValue)
+            if (old != new) "$field: $old -> $new" else null
+        }
 
-        if (normalizedOld != normalizedNew) {
-            log.info("  CHANGED {} : [{}] -> [{}]", fieldName, normalizedOld, normalizedNew)
-        } else {
-            log.info("  SAME    {} : [{}]", fieldName, normalizedOld)
+    private fun logChanges(type: String, id: Long?, existing: Map<String, Any?>, newValues: List<Pair<String, Any?>>) =
+        logChanges(type, id, changedFields(existing, newValues))
+
+    private fun logChanges(type: String, id: Long?, changes: List<String>) {
+        if (changes.isNotEmpty()) {
+            log.info("Updated {} id={}: {}", type, id, changes.joinToString(", "))
         }
     }
 
