@@ -83,7 +83,7 @@ class MatrikkelSyncService(
             changeLog.findAdminBorderChanges(MatrikkelEndringId(startEndringsnummer))
                 .forEach { changeSet: ChangeSet ->
                     changeSetCount++
-                    log.info("Processing ChangeSet {} with {} boundary lines, {} boundary points, {} deleted lines, {} deleted points at instant {}",
+                    log.info("ChangeSet {}: {} lines, {} points, {} deleted lines, {} deleted points ({})",
                         changeSetCount, changeSet.changedBoundaryLines.size, changeSet.changedBoundaryPoints.size,
                         changeSet.deletedBoundaryLineIds.size, changeSet.deletedBoundaryPointIds.size, changeSet.instant)
 
